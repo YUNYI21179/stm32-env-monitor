@@ -119,3 +119,33 @@
 
 **下一步**
 - 12/01 晚 B1：写 Delay + LED 驱动 + 修括号 → 屏出 'a'，PC13 一秒闪
+
+---
+
+## 2026-12-01  B1 实现（Delay + LED）
+
+**计划**
+- 按 `项目执行方案.md` §4 B1：Delay 模块、LED 驱动、修 `OLED_Init` 括号
+- 验证方式：命令行调用 UV4 编译，确认 0 Error
+
+**结果**
+- `Hardware/Delay.c/h`：`Delay_us` 用 DWT 周期计数器（72MHz，1 计数 = 1/72μs），`Delay_ms` 循环调 us，`Delay_GetTick` 由 SysTick 1ms 中断累加
+- `Hardware/LED.c/h`：PC13 推挽输出，低电平点亮，提供 On/Off/Toggle
+- `User/main.c`：修 `OLED_Init;` → `OLED_Init();`；屏显 "B1 OK"/"Delay / LED"，主循环 500ms 翻转 LED
+- `User/stm32f10x_it.c`：`SysTick_Handler` 内调 `Delay_TickHandler()`
+- `project.uvprojx`：注册 `Delay.c`、`Delay.h` 到 Hardware 组
+- **编译验证通过**：`UV4.exe -b`，0 Error 0 Warning，Code=2240 RO-data=1788 RW-data=28 ZI-data=1636
+- **未验证**：屏显示与 LED 闪烁需上板确认，编译通过不等于现象对
+
+**踩坑**
+- 首次编译报 `identifier "DWT" is undefined`（3 处）。根因：本地 `Start/core_cm3.h` 是 CMSIS 1.30（2011 版），只定义了 `CoreDebug`，没有 `DWT_Type` 结构体，`DWT->CYCCNT` 写法无效
+- 修法：在 Delay.c 内按 Cortex-M3 固定地址自行声明 `0xE0001000 + 0x00(CTRL) / 0x04(CYCCNT)`，**不改库文件**，避免影响其他模块和后续库升级
+- 加了一条自检：`Delay_Init` 里校验 CYCCNT 是否真的在走，若停摆则降级为空循环延时，防止 `while` 死等导致程序挂死
+
+**决策理由**
+- us 延时为什么用 DWT 而不是 SysTick：SysTick 已被 1ms 中断占用，`Delay_us` 若反复重配 LOAD/VAL 会打乱中断节奏，两者互相破坏
+- `Delay_ms` 为什么循环调 us：`SysTick->LOAD` 是 24 位，72MHz 下最多 233ms，一次装载 500ms 会被截断
+
+**下一步**
+- 上板：Keil 编译下载，确认屏出 "B1 OK"、PC13 一秒一闪
+- 通过后进 B2：USART1 + printf 重定向
