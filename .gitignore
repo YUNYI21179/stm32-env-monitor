@@ -53,3 +53,19 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# ---- Keil MDK ----
+# 编译产物（每次编译重新生成，2MB 以上，不进仓库）
+firmware/Objects/
+firmware/Listings/
+firmware/DebugConfig/
+*.axf
+*.crf
+*.dep
+*.lst
+*.htm
+*.lnp
+*.sct
+*.build_log.htm
+*.uvguix.*
+*.uvgui.*
