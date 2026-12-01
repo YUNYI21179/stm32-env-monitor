@@ -6,6 +6,7 @@
 int main(void)
 {
 	Delay_Init();
+	Delay_ms(100);      /* SSD1306 上电稳定时间，缺这段可能初始化失败导致黑屏 */
 	OLED_Init();
 	LED_Init();
 
