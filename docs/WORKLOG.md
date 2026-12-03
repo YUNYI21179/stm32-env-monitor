@@ -149,3 +149,71 @@
 **下一步**
 - 上板：Keil 编译下载，确认屏出 "B1 OK"、PC13 一秒一闪
 - 通过后进 B2：USART1 + printf 重定向
+
+---
+
+## 2026-12-01（补）　练习工程：按键 / 光敏 / ADC
+
+**说明**：`Test` 是从江协模板起的**练习工程**，用来快速验证外设写法，验证通过后再迁进 `firmware` 主线。当天已由 `C:\yunyi\project\Test` 移至 `C:\yunyi\STM32\Project\Test`。
+
+**计划**
+- 在练习工程里串起 LED、按键、光敏、ADC，OLED 同时显示原始值与换算电压
+- 验证方式：命令行 `UV4.exe -b` 编译，确认 0 Error
+
+**结果**
+- 沿用模板：LED（PA1/PA2）、Key（PB1/PB11）、OLED（PB8/PB9 软件 I2C）
+- 新增 `Buzzer.c`、`LightSensor.c`（教程版本）、`ADC.c`（自实现）
+- `main.c` 主循环：`ADC_Read(ADC_Channel_0)` → 毫伏换算 → OLED 三行显示 `raw` / `mV` / `DO`
+- ADC 关键配置：APB2 同时开 GPIOA 与 ADC1；`RCC_ADCCLKConfig(RCC_PCLK2_Div6)` 把 ADCCLK 压到 12MHz（器件上限 14MHz）；PA0 配 `GPIO_Mode_AIN`（不用 `IN_FLOATING`，AIN 会切断数字输入通路）；单次、非扫描、软件触发、右对齐、采样 55.5 周期；使能后**必须**走完复位校准 + 校准两步
+- **编译验证通过**：0 Error 0 Warning，Code=2924 RO-data=1788 RW-data=8 ZI-data=1632（21:02）
+- **未验证**：上板现象 —— OLED 是否正常显示、ADC 读数是否随遮光变化，均无证据
+- `Serial.c` 21:17 已建但为空文件，串口尚未开始
+
+**踩坑**（过程见 `docs/TROUBLESHOOTING.md` 001–003）
+- 001 调用 `LED_Init` 却未 include `LED.h` → 编译期未定义标识符
+- 002 链接期 3 个 `L6218E`：`LED.c` 从教程拷贝、保留了 2023 年的时间戳，Keil 增量编译判定「未修改」而跳过，链接到早先的空 `led.o`
+- 003 按键要按十几次才响应：`while` 里两次调用 `Key_GetNum()`，第二次把第一次的键码覆盖成 0
+
+**决策理由**
+- 毫伏换算先强转 `uint32`：`4095 × 3300 = 13513500` 超出 `uint16` 上限 65535，不转换会溢出成乱数
+- 采样时间选 55.5 周期：光敏经 10k 分压后等效内阻大，采样保持电容充电慢，时间短了读数偏低且抖动
+- 变量声明全部放在函数外：Keil 默认 C89，函数中途声明变量会报错
+- 主循环 200ms 轮询而不是中断：当前只做单点采集；接上按键后要改成时间片，否则 `Delay_ms` 会阻塞按键响应
+
+**下一步**
+- 上板确认 ADC 读数随光照变化、OLED 三行显示正常
+- 打通 `Serial.c`：USART1 + printf 重定向，为 `firmware` 的 B2 铺路
+
+---
+
+## 2026-12-02　串口 / DHT11 集成与首次下载
+
+**计划**
+- 打通 USART1 + printf 重定向，串口输出光照采样值
+- 接入 DHT11，OLED 分两页显示光照与温湿度，加阈值报警
+- 验证方式：编译 0 Error，下载到板
+
+**结果**
+- `Serial.c/h`：USART1 115200 8N1，`fputc` 重定向 printf；返回 `ch` 表示成功、`EOF` 表示失败
+- `DHT11.c/h`：单总线接 PA11；起始信号后加两级诊断（拉低后读回引脚电平、释放后检测上拉是否恢复）；retry 上限 1000 次约 1ms；返回值 0=成功、1=起始失败、2=校验失败；校验失败时不改写温湿度，保留上一帧旧值
+- `main.c`：OLED 两页显示（KEY1 翻页）、阈值报警、串口输出 `raw` / `mV`、`Cnt` 五圈分频实现 DHT11 的 1 秒采样周期
+- **编译验证**：19:52 全量编译，0 Error 0 Warning，Code=4324 RO-data=1788 RW-data=36 ZI-data=1028，生成 `project.hex`
+- **下载验证**：19:39 `flash.log` 记录 `Erase Done. Programming Done. Verify OK. Application running ...`
+- **未验证**：串口实际输出内容、OLED 两页显示、DHT11 读数是否正确，均无记录
+- `.vscode/` 下新增 `keil.ps1`、`tasks.json`、`c_cpp_properties.json`、`settings.json`，可在 VS Code 内调 Keil 编译 —— 属工具配置，非功能推进
+
+**踩坑**
+- 10:21 下载失败，原始报错：`Error: Flash Download failed  -  Target DLL has been cancelled`（存于 `.vscode/keil_build.log`）。**排查过程与解决方案：待补充**
+- `DHT11.c` 内含起始信号两级诊断代码，但当日是否实际遇到读数失败、诊断输出是什么，无记录：**待补充**
+- 详细排障见 `docs/TROUBLESHOOTING.md` 004
+
+**决策理由**
+- `printf` 必须 `#include <stdio.h>`，否则报隐式声明警告
+- 串口换行用 `\r\n`，部分串口助手只认 `\n` 不会回到行首
+- OLED 初始化后延时 100ms，等 SSD1306 上电稳定，否则可能黑屏
+- 报警恢复正常时用空格重画标记位，OLED 不会自动擦除上一帧字符
+- DHT11 不能每圈都读：最小采样周期 1 秒，主循环 200ms，故用 `Cnt` 计满 5 圈再读
+
+**下一步**
+- 上板抓取串口输出，确认 `raw` / `mV` 与 DHT11 的 `start` 返回值
+- 确认 DHT11 读数合理后，把 `FakeTemp` / `FakeHumi` 改名，消除变量名与实际来源的歧义

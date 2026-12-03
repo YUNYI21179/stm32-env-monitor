@@ -69,3 +69,8 @@ firmware/DebugConfig/
 *.build_log.htm
 *.uvguix.*
 *.uvgui.*
+
+# 编辑器与临时日志
+.vscode/
+firmware/build_dbg.log
+firmware/*.bak
